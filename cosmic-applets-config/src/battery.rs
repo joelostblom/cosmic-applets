@@ -8,4 +8,7 @@ use serde::{Deserialize, Serialize};
 #[version = 1]
 pub struct BatteryAppletConfig {
     pub show_percentage: bool,
+    /// Prefer the discharge estimate in the panel, falling back to percentage.
+    #[serde(default)]
+    pub show_time_remaining: bool,
 }

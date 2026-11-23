@@ -99,6 +99,20 @@ struct CosmicBatteryApplet {
 }
 
 impl CosmicBatteryApplet {
+    fn panel_label(&self) -> Option<String> {
+        if self.no_battery {
+            return None;
+        }
+
+        if self.config.show_time_remaining && self.on_battery && !self.time_remaining.is_zero() {
+            Some(format_duration(self.time_remaining))
+        } else if self.config.show_time_remaining || self.config.show_percentage {
+            Some(format!("{:.0}%", self.battery_percent))
+        } else {
+            None
+        }
+    }
+
     fn update_battery(&mut self, mut percent: f64, on_battery: bool) {
         percent = percent.clamp(0.0, 100.0);
         self.on_battery = on_battery;
@@ -224,7 +238,7 @@ impl cosmic::Application for CosmicBatteryApplet {
     fn init(core: cosmic::app::Core, _flags: Self::Flags) -> (Self, app::Task<Self::Message>) {
         let config = Config::new(Self::APP_ID, BatteryAppletConfig::VERSION)
             .ok()
-            .and_then(|c| BatteryAppletConfig::get_entry(&c).ok())
+            .map(|c| BatteryAppletConfig::get_entry(&c).unwrap_or_else(|(_, config)| config))
             .unwrap_or_default();
 
         let zbus_session_cmd = Task::perform(zbus::Connection::session(), |res| {
@@ -411,7 +425,8 @@ impl cosmic::Application for CosmicBatteryApplet {
                 } => {
                     self.no_battery = false;
                     self.update_battery(percent, on_battery);
-                    self.time_remaining = Duration::from_secs(time_to_empty as u64);
+                    self.time_remaining =
+                        Duration::from_secs(u64::try_from(time_to_empty).unwrap_or_default());
                 }
                 DeviceDbusEvent::NoBattery => {
                     self.no_battery = true;
@@ -546,9 +561,7 @@ impl cosmic::Application for CosmicBatteryApplet {
                 .into(),
         ];
 
-        if self.config.show_percentage && !self.no_battery {
-            let text = format!("{:.0}%", self.battery_percent);
-
+        if let Some(text) = self.panel_label() {
             let t = if is_horizontal {
                 self.core.applet.text(text)
             } else {
@@ -994,5 +1007,51 @@ impl cosmic::Application for CosmicBatteryApplet {
 
     fn style(&self) -> Option<cosmic::iced::theme::Style> {
         Some(cosmic::applet::style())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn time_mode_prefers_estimate_and_falls_back_to_percentage() {
+        let mut applet = CosmicBatteryApplet {
+            config: BatteryAppletConfig {
+                show_time_remaining: true,
+                ..Default::default()
+            },
+            on_battery: true,
+            battery_percent: 65.0,
+            time_remaining: Duration::from_secs(7 * 3600 + 12 * 60),
+            ..Default::default()
+        };
+
+        assert_eq!(applet.panel_label().as_deref(), Some("7:12"));
+
+        applet.on_battery = false;
+        // An old discharge estimate may still be cached when AC is connected.
+        assert_eq!(applet.panel_label().as_deref(), Some("65%"));
+
+        applet.on_battery = true;
+        applet.time_remaining = Duration::ZERO;
+        assert_eq!(applet.panel_label().as_deref(), Some("65%"));
+
+        applet.no_battery = true;
+        assert_eq!(applet.panel_label(), None);
+    }
+
+    #[test]
+    fn time_mode_is_opt_in() {
+        let mut applet = CosmicBatteryApplet {
+            on_battery: true,
+            battery_percent: 65.0,
+            time_remaining: Duration::from_secs(7 * 3600 + 12 * 60),
+            ..Default::default()
+        };
+
+        assert_eq!(applet.panel_label(), None);
+        applet.config.show_percentage = true;
+        assert_eq!(applet.panel_label().as_deref(), Some("65%"));
     }
 }
