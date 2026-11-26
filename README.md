@@ -10,42 +10,29 @@ percentage instead. The popup is unchanged.
 
 ### Build and try it
 
-With Rust and the [COSMIC build dependencies][build-dependencies] installed, run
-this from the root of the checkout:
+From the root of the checkout, run `pixi run build` to compile without changing
+your desktop. To build and try it, run this in a terminal inside COSMIC:
 
 ```sh
-cargo build --locked --release -p cosmic-applet-battery
+pixi run try-local
 ```
 
-To try it without replacing your distro's package, run the following from the
-same directory in a terminal inside COSMIC. This assumes the panel looks in
-`~/.local/bin` before `/usr/bin` (as on the tested Fedora setup).
-
-```sh
-config="${XDG_CONFIG_HOME:-$HOME/.config}/cosmic/com.system76.CosmicAppletBattery/v1"
-binary="$PWD/target/release/cosmic-applet-battery"
-link="$HOME/.local/bin/cosmic-applet-battery"
-
-test -x "$binary" &&
-  mkdir -p "$config" "$HOME/.local/bin" &&
-  ln -sT -- "$binary" "$link" &&
-  printf 'true\n' > "$config/show_time_remaining" &&
-  pkill -TERM -u "$(id -u)" -x cosmic-panel
-```
+This links the release binary into `~/.local/bin`, enables `show_time_remaining`,
+and restarts the panel. It doesn't replace the distro package or overwrite a
+link to another checkout. It assumes the panel looks in `~/.local/bin` before
+`/usr/bin` (as on the tested Fedora setup).
 
 The panel and dock may disappear briefly while COSMIC restarts them. If the
 applet isn't already on the panel, add **Power & Battery** in COSMIC Settings.
-If the symlink already points to this build, you only need to restart the panel
-after rebuilding.
 
-Set `show_time_remaining` to `false` to return to the original label behavior
-without removing the build. To switch back to the packaged applet, remove the
-symlink created above and restart the panel:
+To keep the build but return to the original label, set
+`cosmic/com.system76.CosmicAppletBattery/v1/show_time_remaining` to `false`
+under `$XDG_CONFIG_HOME` (default: `~/.config`). To switch back to the packaged
+applet instead:
 
 ```sh
-link="$HOME/.local/bin/cosmic-applet-battery"
-test -L "$link" && unlink "$link" &&
-  pkill -TERM -u "$(id -u)" -x cosmic-panel
+pixi run restore-local
 ```
 
-[build-dependencies]: https://github.com/pop-os/cosmic-epoch#setup-on-distributions-without-packaging-of-cosmic-components
+This removes only this checkout's symlink and restarts the panel. It leaves the
+saved display preference alone.
